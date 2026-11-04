@@ -258,6 +258,16 @@
   [hidden] { display: none !important; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
   .top h1 { margin: 0; }
+  /* Version tag and "What's new" button next to the title */
+  .title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .version {
+    padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--row-alt); border: 1px solid var(--border); color: var(--muted);
+  }
+  .whats-new-btn { padding: 4px 10px; font-size: 12px; font-weight: 600; }
+  .whats-new-btn:hover { background: var(--brand-soft) !important; border-color: var(--brand) !important; color: var(--brand-ink) !important; }
+  .whats-new-date { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .whats-new-list { margin: 12px 0 4px; padding-left: 20px; font-size: 15px; line-height: 1.8; }
   .menu { position: relative; }
 
   /* Green confirmation bar across the top of the page (fades out on its own) */
@@ -361,7 +371,11 @@
 <div class="success-bar" id="successBar" role="status" hidden>✓ Staffing sheet values successfully added</div>
 <div class="wrap">
   <header class="top">
-    <h1>Newbury Resource Planner</h1>
+    <div class="title-group">
+      <h1>Newbury Resource Planner</h1>
+      <span class="version" id="versionBox">Version 1.1a</span>
+      <button class="whats-new-btn" id="whatsNewBtn">What's new</button>
+    </div>
     <div class="top-right">
     <button id="morningMsg" class="morning-btn">Generate morning message</button>
     <details class="menu">
@@ -532,6 +546,20 @@
     <div id="labour" class="result idle">Enter forecast and target IPH to see the labour allowance</div>
     <div id="boost" class="boost"></div>
   </aside>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="whatsNewModal" hidden>
+  <div class="modal" role="dialog" aria-labelledby="whatsNewTitle">
+    <h2 id="whatsNewTitle">What's new in version 1.1a</h2>
+    <p class="whats-new-date">Updated 04/11/26</p>
+    <ul class="whats-new-list">
+      <li>Now accounts for colleague breaks</li>
+      <li>Added the ability to add Additional Colleagues</li>
+    </ul>
+    <div class="modal-actions">
+      <button id="closeWhatsNew">Close</button>
+    </div>
   </div>
 </div>
 
@@ -1573,6 +1601,14 @@
   document.getElementById("closeMorning").addEventListener("click", closeMorning);
   morningModal.addEventListener("click", e => { if (e.target === morningModal) closeMorning(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !morningModal.hidden) closeMorning(); });
+
+  // ---- What's new pop-up ----
+  const whatsNewModal = document.getElementById("whatsNewModal");
+  const closeWhatsNew = () => { whatsNewModal.hidden = true; };
+  document.getElementById("whatsNewBtn").addEventListener("click", () => { whatsNewModal.hidden = false; });
+  document.getElementById("closeWhatsNew").addEventListener("click", closeWhatsNew);
+  whatsNewModal.addEventListener("click", e => { if (e.target === whatsNewModal) closeWhatsNew(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !whatsNewModal.hidden) closeWhatsNew(); });
 
   // Fills in a sample day (labour starts at 04:00, when picking starts)
   document.getElementById("testValues").addEventListener("click", () => {
