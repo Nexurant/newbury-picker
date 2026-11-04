@@ -109,7 +109,10 @@
   .dropdown[open] > summary { margin-bottom: 10px; }
   .dropdown .chev { margin-left: 8px; color: var(--muted); transition: transform 0.15s; }
   .dropdown:not([open]) .chev { transform: rotate(-90deg); }
-  .dropdown > summary .shopper-summary { margin-left: auto; }
+  .dropdown > summary .shopper-summary { margin-left: auto; text-align: right; min-width: 0; }
+  /* Keep the heading, totals and arrow on one line (totals wrap within themselves if needed) */
+  .dropdown > summary.table-head { flex-wrap: nowrap; }
+  .dropdown > summary h2 { flex-shrink: 0; }
 
   /* Progress bar: green = items we can pick, red = items left over */
   .progress {
@@ -225,6 +228,26 @@
   .checkin-row .ci-left { flex: 1; }
   .checkin-row.latest { background: var(--brand-soft); border-radius: 6px; }
   .checkin-row .x-btn { width: 24px; height: 24px; font-size: 12px; }
+
+  /* Additional colleagues */
+  .colleague-form { display: grid; gap: 10px; }
+  .colleague-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  input[type=text] {
+    width: 100%; padding: 8px 10px; font-size: 15px; font-family: inherit;
+    border: 1px solid var(--border); border-radius: 6px;
+  }
+  input[type=text]:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+  .checkin-row .col-who { flex: 1; min-width: 0; }
+  .checkin-row .col-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .checkin-row .col-shift { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .checkin-row .col-hours { font-weight: 600; white-space: nowrap; }
+
+  /* Break tick box under a shopper's / colleague's shift */
+  .break-tick {
+    display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 0; cursor: pointer;
+    font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap;
+  }
+  .break-tick input { margin: 0; width: 13px; height: 13px; accent-color: var(--brand); }
 
   /* Hourly table: hours already covered by a check-in, actual figures and the forecast */
   tbody tr.done td { color: var(--muted); }
@@ -409,6 +432,33 @@
     <div class="checkin-log" id="checkinLog"></div>
   </details>
 
+  <details class="card dropdown collapsible" id="colleagueCard" open>
+    <summary class="table-head">
+      <h2>Additional colleagues</h2>
+      <span class="shopper-summary" id="colleagueSummary"></span>
+      <span class="chev">▾</span>
+    </summary>
+    <div class="colleague-form">
+      <div>
+        <label for="colName">Name</label>
+        <input id="colName" type="text" placeholder="e.g. Sam Jones" autocomplete="off">
+      </div>
+      <div class="colleague-times">
+        <div>
+          <label for="colStart">Start</label>
+          <input id="colStart" type="time" step="900">
+        </div>
+        <div>
+          <label for="colEnd">Finish</label>
+          <input id="colEnd" type="time" step="900">
+        </div>
+      </div>
+    </div>
+    <button id="addColleague" class="add-checkin">Add colleague</button>
+    <div class="checkin-error" id="colleagueError" hidden></div>
+    <div class="checkin-log" id="colleagueList"></div>
+  </details>
+
   <details class="card dropdown" id="shopperCard" hidden>
     <summary class="table-head">
       <h2>Shoppers</h2>
@@ -543,6 +593,126 @@
   }
 
   const num = el => Math.max(0, parseFloat(el.value) || 0);
+
+  // ---- Additional colleagues ----
+  // People not on the staffing sheet (cover, borrowed staff). Their hours are added on top of the
+  // hourly labour plan, so they work whether the plan came from a sheet or was typed in.
+  let colleagues = []; // [{ name, start, end }] in minutes after midnight
+  const colNameInput = document.getElementById("colName");
+  const colStartInput = document.getElementById("colStart");
+  const colEndInput = document.getElementById("colEnd");
+  const colleagueError = document.getElementById("colleagueError");
+  const colleagueList = document.getElementById("colleagueList");
+  const colleagueSummary = document.getElementById("colleagueSummary");
+  const toMinutes = value => { const [hh, mm] = value.split(":").map(Number); return hh * 60 + mm; };
+
+  // ---- Breaks ----
+  // Entitlement by shift length: 4h30m+ = 15 min, 6h+ = 20 min, 8h+ = 30 min.
+  // The break is taken 4 hours into the shift (e.g. a 04:00 start breaks at 08:00).
+  const breakMinutes = shiftHours => shiftHours >= 8 ? 30 : shiftHours >= 6 ? 20 : shiftHours >= 4.5 ? 15 : 0;
+
+  // { mins, at } for a shift, or null if it doesn't earn a break
+  function shiftBreak(startMin, shiftHours) {
+    const mins = breakMinutes(shiftHours);
+    return mins ? { mins, at: startMin + 240 } : null;
+  }
+
+  // Break hours falling in each hour of the day (a break that crosses an hour is split)
+  function breakByHour(brk) {
+    const hours = new Array(24).fill(0);
+    if (!brk) return hours;
+    for (let h = 0; h < 24; h++) {
+      const overlap = Math.min(brk.at + brk.mins, h * 60 + 60) - Math.max(brk.at, h * 60);
+      if (overlap > 0) hours[h] = overlap / 60;
+    }
+    return hours;
+  }
+
+  // Tick box shown next to anyone who earns a break (ticked = break is taken off the labour hours)
+  const breakTickHtml = (brk, on, cls) => brk
+    ? `<label class="break-tick" title="Take this break off the labour hours"><input type="checkbox" class="${cls}"${on ? " checked" : ""}> ${brk.mins}m break at ${fmtTime(brk.at)}</label>`
+    : "";
+
+  const colleagueBreak = c => shiftBreak(c.start, (c.end - c.start) / 60);
+  const colleagueNetHours = c => (c.end - c.start) / 60 - (c.breakOn !== false && colleagueBreak(c) ? colleagueBreak(c).mins / 60 : 0);
+
+  // A colleague's hours in each hour of the day, e.g. 09:30-11:00 → 0.5 at 09:00 and 1 at 10:00,
+  // less their break if it's ticked
+  function hoursByHour(c) {
+    const hours = new Array(24).fill(0);
+    const brk = c.breakOn !== false ? breakByHour(colleagueBreak(c)) : hours;
+    for (let h = 0; h < 24; h++) {
+      const overlap = Math.min(c.end, h * 60 + 60) - Math.max(c.start, h * 60);
+      if (overlap > 0) hours[h] = overlap / 60 - (brk[h] || 0);
+    }
+    return hours;
+  }
+
+  // Writes a colleague's hours straight into the labour hours boxes (sign -1 takes them back out)
+  function addToPlan(c, sign = 1) {
+    hoursByHour(c).forEach((hrs, h) => {
+      if (!hrs) return;
+      const v = Math.max(0, num(labourInputs[h]) + sign * hrs);
+      labourInputs[h].value = v > 0 ? +v.toFixed(2) : "";
+    });
+  }
+
+  // Used after the plan is rebuilt from the staffing sheet, so colleagues aren't lost
+  const addAllColleaguesToPlan = () => colleagues.forEach(c => addToPlan(c));
+
+  function renderColleagues() {
+    colleagueList.innerHTML = colleagues.map((c, i) => `
+      <div class="checkin-row col-row">
+        <span class="col-who">
+          <span class="col-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</span>
+          <span class="col-shift">${fmtTime(c.start)} – ${fmtTime(c.end)}</span>
+          ${breakTickHtml(colleagueBreak(c), c.breakOn !== false, "col-break")}
+        </span>
+        <span class="col-hours">${fmtDuration(colleagueNetHours(c))}</span>
+        <button class="x-btn" data-i="${i}" title="Remove this colleague">✕</button>
+      </div>`).join("");
+    const total = colleagues.reduce((sum, c) => sum + colleagueNetHours(c), 0);
+    colleagueSummary.innerHTML = colleagues.length ? `<b>+${fmtDuration(total)}</b>` : "";
+  }
+
+  document.getElementById("addColleague").addEventListener("click", () => {
+    if (!colStartInput.value || !colEndInput.value) {
+      colleagueError.textContent = "Enter a start and finish time.";
+      colleagueError.hidden = false;
+      return;
+    }
+    const start = toMinutes(colStartInput.value), end = toMinutes(colEndInput.value);
+    if (end <= start) {
+      colleagueError.textContent = "The finish time needs to be after the start time.";
+      colleagueError.hidden = false;
+      return;
+    }
+    colleagueError.hidden = true;
+    const colleague = { name: colNameInput.value.trim() || "Colleague", start, end };
+    colleagues.push(colleague);
+    colleagues.sort((a, b) => a.start - b.start);
+    addToPlan(colleague);
+    colNameInput.value = ""; colStartInput.value = ""; colEndInput.value = "";
+    renderColleagues(); calculate(); save();
+  });
+
+  colleagueList.addEventListener("click", e => {
+    const btn = e.target.closest("button[data-i]");
+    if (!btn) return;
+    const [removed] = colleagues.splice(+btn.dataset.i, 1);
+    addToPlan(removed, -1);
+    renderColleagues(); calculate(); save();
+  });
+
+  // Break tick box: take the colleague's hours out, flip the break, put them back in
+  colleagueList.addEventListener("change", e => {
+    if (!e.target.classList.contains("col-break")) return;
+    const c = colleagues[+e.target.closest(".checkin-row").querySelector("button[data-i]").dataset.i];
+    addToPlan(c, -1);
+    c.breakOn = e.target.checked;
+    addToPlan(c);
+    renderColleagues(); calculate(); save();
+  });
 
   // Minutes after midnight shown as HH:MM (rounded up to the next minute)
   function fmtTime(minutes) {
@@ -891,8 +1061,8 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         items: itemsInput.value, iph: iphInput.value,
         forecast: forecastInput.value, targetIph: targetIphInput.value,
-        checkins,
-        shoppers: shoppers.map(({ name, slots, absent, ot }) => ({ name, slots, absent, ot })),
+        checkins, colleagues,
+        shoppers: shoppers.map(({ name, slots, absent, ot, breakOn }) => ({ name, slots, absent, ot, breakOn })),
         sheetLoaded,
         labour: labourInputs.map(i => i.value)
       }));
@@ -908,6 +1078,8 @@
       forecastInput.value = data.forecast || "";
       targetIphInput.value = data.targetIph || "";
       checkins = Array.isArray(data.checkins) ? data.checkins : [];
+      colleagues = Array.isArray(data.colleagues) ? data.colleagues : [];
+      renderColleagues();
       viewT = checkins.length ? checkins[checkins.length - 1].t : null;
       renderCheckins();
       shoppers = Array.isArray(data.shoppers) ? data.shoppers : [];
@@ -937,6 +1109,7 @@
     forecastInput.value = ""; targetIphInput.value = "";
     checkTimeInput.value = ""; checkLeftInput.value = "";
     checkins = []; renderCheckins(); checkinError.hidden = true;
+    colleagues = []; renderColleagues(); colleagueError.hidden = true;
     labourInputs.forEach(i => i.value = "");
     shoppers = []; renderShoppers();
     setSheetLoaded(false);
@@ -1104,23 +1277,36 @@
     return parts.map(([a, b]) => `${slotTime(a)} – ${slotTime(b + 1)}`).join(", ");
   }
 
+  // Break earned by a shopper's working shift (overtime counts towards the length), or null
+  const shopperBreak = s => {
+    const slots = workingSlots(s);
+    return slots.length ? shiftBreak(slots[0] * 15, slots.length / 4) : null;
+  };
+  // Hours worked less the break, if it's ticked (ticked by default)
+  const shopperNetHours = s => {
+    const brk = shopperBreak(s);
+    return workingSlots(s).length / 4 - (brk && s.breakOn !== false ? brk.mins / 60 : 0);
+  };
+
   function shopperRowParts(s) {
     const slots = s.absent ? s.slots : workingSlots(s);
     return {
       shift: shiftText(slots),
-      hours: s.absent ? "Absent" : fmtDuration(slots.length / 4)
+      hours: s.absent ? "Absent" : fmtDuration(shopperNetHours(s)),
+      breakHtml: s.absent ? "" : breakTickHtml(shopperBreak(s), s.breakOn !== false, "s-break")
     };
   }
 
   function renderShoppers() {
     const rowHtml = (s, i) => {
-      const { shift, hours } = shopperRowParts(s);
+      const { shift, hours, breakHtml } = shopperRowParts(s);
       const showOt = !s.absent && (s.otOpen || s.ot > 0);
       return `<div class="shopper${s.absent ? " absent" : ""}${s.ot > 0 && !s.absent ? " has-ot" : ""}" data-i="${i}">
         <button class="x-btn" data-act="absent" title="${s.absent ? "Mark as present" : "Mark as absent"}">${s.absent ? "↺" : "✕"}</button>
         <span class="s-who">
           <span class="s-name" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
           <span class="s-shift">${shift}</span>
+          <span class="s-break-wrap">${breakHtml}</span>
         </span>
         <span class="s-hours">${hours}</span>
         <span class="s-ot" title="Overtime hours after their shift">${s.absent ? "" : showOt
@@ -1140,7 +1326,7 @@
 
   function summaryText(group) {
     const present = group.filter(s => !s.absent);
-    const hours = present.reduce((sum, s) => sum + workingSlots(s).length / 4, 0);
+    const hours = present.reduce((sum, s) => sum + shopperNetHours(s), 0);
     const ot = present.reduce((sum, s) => sum + (s.ot || 0), 0);
     const absent = group.length - present.length;
     return `<b>${present.length}</b> of ${group.length} shopping · <b>${fmtDuration(hours)}</b> total` +
@@ -1159,6 +1345,18 @@
     labourInputs.forEach((input, h) => {
       input.value = hourlyFigure(counts.slice(h * 4, h * 4 + 4)) || "";
     });
+    // Take ticked breaks off the hour they fall in
+    const breaks = new Array(24).fill(0);
+    shoppers.forEach(s => {
+      if (s.absent || s.breakOn === false) return;
+      breakByHour(shopperBreak(s)).forEach((hrs, h) => { breaks[h] += hrs; });
+    });
+    labourInputs.forEach((input, h) => {
+      if (!breaks[h]) return;
+      const v = Math.max(0, num(input) - breaks[h]);
+      input.value = v > 0 ? +v.toFixed(2) : "";
+    });
+    addAllColleaguesToPlan(); // additional colleagues sit on top of the sheet's figures
   }
 
   function onShopperClick(e) {
@@ -1181,17 +1379,31 @@
     if (!row || !e.target.classList.contains("ot-hours")) return;
     const s = shoppers[+row.dataset.i];
     s.ot = Math.max(0, parseFloat(e.target.value) || 0);
-    const { shift, hours } = shopperRowParts(s);
+    const { shift, hours, breakHtml } = shopperRowParts(s);
     row.querySelector(".s-shift").textContent = shift;
     row.querySelector(".s-hours").textContent = hours;
+    row.querySelector(".s-break-wrap").innerHTML = breakHtml; // overtime can earn (or change) a break
     row.classList.toggle("has-ot", s.ot > 0);
     updateShopperSummary();
     applyShoppersToPlan();
   }
 
+  // Break tick box on a shopper
+  function onShopperBreak(e) {
+    if (!e.target.classList.contains("s-break")) return;
+    const row = e.target.closest(".shopper");
+    const s = shoppers[+row.dataset.i];
+    s.breakOn = e.target.checked;
+    row.querySelector(".s-hours").textContent = shopperRowParts(s).hours;
+    updateShopperSummary();
+    applyShoppersToPlan();
+    calculate(); save();
+  }
+
   [shopperList, sameDayList].forEach(list => {
     list.addEventListener("click", onShopperClick);
     list.addEventListener("input", onShopperInput);
+    list.addEventListener("change", onShopperBreak);
   });
 
   // One figure per hour: if 3 of the 4 quarters agree use that, otherwise use the lowest
@@ -1258,6 +1470,7 @@
       } else {
         labourInputs.forEach(i => i.value = "");
         hours.forEach(h => { labourInputs[h].value = hourlyFigure(quarters[h]) || ""; });
+        addAllColleaguesToPlan();
       }
 
       // Reveal the early/late hours if the sheet has labour in them
@@ -1365,12 +1578,13 @@
   document.getElementById("testValues").addEventListener("click", () => {
     document.querySelector(".menu").open = false;
     const hasData = shoppers.length ||
-      checkins.length || [itemsInput, iphInput, forecastInput, targetIphInput, checkTimeInput, checkLeftInput, ...labourInputs].some(i => i.value !== "");
+      checkins.length || colleagues.length || [itemsInput, iphInput, forecastInput, targetIphInput, checkTimeInput, checkLeftInput, ...labourInputs].some(i => i.value !== "");
     if (hasData && !confirm("Replace current inputs with test values?")) return;
     forecastInput.value = 37500; targetIphInput.value = 189;
     itemsInput.value = 36000; iphInput.value = 185;
     checkTimeInput.value = ""; checkLeftInput.value = "";
     checkins = []; renderCheckins(); checkinError.hidden = true;
+    colleagues = []; renderColleagues(); colleagueError.hidden = true;
     shoppers = []; renderShoppers();
     setSheetLoaded(false);
     const TEST_LABOUR = [46, 45, 45, 46, 12, 3, 3, 2, 1];
