@@ -94,6 +94,49 @@
   .view-tabs button.active { color: var(--brand-ink); border-color: var(--brand); border-bottom-color: var(--brand); background: var(--brand-soft); }
   .view-note { font-size: 13px; color: var(--muted); }
 
+  /* After a check-in: Store actual IPH glows with a reminder to check it against DOP */
+  @keyframes dop-glow {
+    0%, 100% { box-shadow: 0 0 0 3px var(--brand-soft), 0 0 6px 2px var(--brand); }
+    50%      { box-shadow: 0 0 0 3px var(--brand-soft), 0 0 14px 5px var(--brand); }
+  }
+  input.glow { border-color: var(--brand) !important; animation: dop-glow 1.4s ease-in-out infinite; }
+
+  /* Shown while a check-in is being typed */
+  .accuracy-warning {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+    margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; line-height: 1.45;
+    background: var(--info-soft); border: 1px solid var(--info); color: var(--info-ink);
+  }
+  .accuracy-warning button { padding: 4px 14px; font-size: 12px; font-weight: 600; }
+  .accuracy-warning button:hover { background: var(--info) !important; border-color: var(--info) !important; color: var(--info-ink) !important; }
+  .dop-reminder {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 600;
+    background: var(--brand-soft); border: 1px solid var(--brand); color: var(--brand-ink);
+  }
+  .dop-reminder button { padding: 4px 10px; font-size: 12px; font-weight: 600; }
+  .dop-reminder button:hover { background: var(--accent-soft) !important; border-color: var(--accent) !important; color: var(--accent-ink) !important; }
+
+  /* ---- Items left chart ---- */
+  .chart-card { --series-plan: #2a78d6; --series-forecast: #eb6834; --chart-grid: var(--border); }
+  .chart-wrap { position: relative; }
+  #chart { display: block; width: 100%; height: 240px; overflow: visible; }
+  #chart text { font-family: inherit; font-size: 11px; fill: var(--muted); }
+  #chart .finish-label { fill: var(--text); font-weight: 600; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-left: auto; }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key-line { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+  .key-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+  .chart-tip {
+    position: absolute; top: 0; pointer-events: none; min-width: 140px; padding: 8px 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); font-size: 12px; line-height: 1.6; color: var(--muted);
+  }
+  .chart-tip .tip-time { font-weight: 600; color: var(--text); margin-bottom: 2px; }
+  .chart-tip .tip-row { display: flex; align-items: center; gap: 6px; }
+  .chart-tip .tip-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .chart-empty { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
   /* Actual / Forecast columns only appear once there's a check-in */
   #planTable.no-checkins .actual, #planTable.no-checkins .forecast { display: none; }
 
@@ -267,6 +310,12 @@
   .whats-new-btn { padding: 4px 10px; font-size: 12px; font-weight: 600; }
   .whats-new-btn:hover { background: var(--brand-soft) !important; border-color: var(--brand) !important; color: var(--brand-ink) !important; }
   .whats-new-date { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  /* Welcome pop-up shown when the planner opens */
+  .modal.welcome { max-width: 380px; text-align: center; padding: 28px 24px 24px; }
+  .modal.welcome h2 { font-size: 22px; margin: 0; }
+  .welcome-version { margin: 6px 0 20px; font-size: 14px; color: var(--muted); }
+  .welcome-actions { display: flex; flex-direction: column; gap: 8px; }
+  .welcome-actions button { width: 100%; padding: 10px 14px; font-size: 15px; }
   .whats-new-list { margin: 12px 0 4px; padding-left: 20px; font-size: 15px; line-height: 1.8; }
   .menu { position: relative; }
 
@@ -373,7 +422,7 @@
   <header class="top">
     <div class="title-group">
       <h1>Newbury Resource Planner</h1>
-      <span class="version" id="versionBox">Version 1.1a</span>
+      <span class="version" id="versionBox">Version 1.2</span>
       <button class="whats-new-btn" id="whatsNewBtn">What's new</button>
     </div>
     <div class="top-right">
@@ -427,6 +476,10 @@
         <input id="iph" type="number" min="0" step="1" placeholder="e.g. 185">
       </div>
     </div>
+    <div class="dop-reminder" id="dopReminder" hidden>
+      <span>Reminder - does this figure match DOP?</span>
+      <button id="dopOk">Yes, it matches</button>
+    </div>
   </details>
 
   <details class="card dropdown collapsible" id="checkinCard" open>
@@ -440,6 +493,11 @@
         <label for="checkLeft">Items remaining <span class="help" tabindex="-1" data-tip="How many items are left at this moment in time?">?</span></label>
         <input id="checkLeft" type="number" min="0" step="1" placeholder="e.g. 20000">
       </div>
+    </div>
+    <div class="accuracy-warning" id="accuracyWarning" hidden>
+      <span><b>Reminder</b> - you must ensure the Check-in time and Items remaining is exactly accurate.
+      Putting estimate figures will give you an inaccurate check-in.</span>
+      <button id="accuracyOk">Okay</button>
     </div>
     <button id="addCheckin" class="add-checkin">Add check-in</button>
     <div class="checkin-error" id="checkinError" hidden></div>
@@ -495,6 +553,19 @@
   </div>
 
   <div class="main">
+  <details class="card chart-card dropdown collapsible" id="chartCard" open>
+    <summary class="table-head">
+      <h2>Items left through the day</h2>
+      <div class="chart-legend" id="chartLegend"></div>
+      <span class="chev">▾</span>
+    </summary>
+    <div class="chart-wrap" id="chartWrap">
+      <svg id="chart" role="img" aria-label="Items left through the day: plan, check-ins and forecast"></svg>
+      <div class="chart-tip" id="chartTip" hidden></div>
+    </div>
+    <p class="chart-empty" id="chartEmpty">Enter actual items, actual IPH and labour hours to see the chart</p>
+  </details>
+
   <div class="card">
     <div class="table-head">
       <h2>Hourly labour plan</h2>
@@ -549,13 +620,27 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="welcomeModal" hidden>
+  <div class="modal welcome" role="dialog" aria-labelledby="welcomeTitle">
+    <h2 id="welcomeTitle">Newbury Resource Planner</h2>
+    <p class="welcome-version" id="welcomeVersion"></p>
+    <div class="welcome-actions">
+      <button id="welcomeWhatsNew" class="copy-btn">See what's new</button>
+      <button id="welcomeClose">Continue</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="whatsNewModal" hidden>
   <div class="modal" role="dialog" aria-labelledby="whatsNewTitle">
-    <h2 id="whatsNewTitle">What's new in version 1.1a</h2>
-    <p class="whats-new-date">Updated 04/11/26</p>
+    <h2 id="whatsNewTitle">What's new in version 1.2</h2>
+    <p class="whats-new-date">Updated 30/11/26</p>
     <ul class="whats-new-list">
-      <li>Now accounts for colleague breaks</li>
-      <li>Added the ability to add Additional Colleagues</li>
+      <li>New chart showing items left through the day, with your plan, check-ins and forecast</li>
+      <li>Check-in forecasts now use your planned IPH, adjusted for being ahead or behind on items</li>
+      <li>Added True IPH to check-in details, with explanations of what it means</li>
+      <li>Store actual IPH now glows after each check-in as a reminder to check it matches DOP</li>
+      <li>A reminder now appears while entering a check-in to make sure the time and items remaining are exact</li>
     </ul>
     <div class="modal-actions">
       <button id="closeWhatsNew">Close</button>
@@ -779,20 +864,20 @@
   }
 
   // ---- Check-ins ----
-  // The plan itself never changes. Each check-in records the real items left at a time of day,
-  // and its forecast uses the IPH actually achieved up to that point.
+  // The plan itself never changes. Each check-in records the real items left at a time of day.
+  // Its forecast picks those items at the planned IPH with the labour still to come, so the only
+  // change from the plan is having more or fewer items left than expected.
   function forecastFrom(totalItems, iph, labour, c = checkins[checkins.length - 1]) {
     if (!c || !totalItems || !iph) return null;
     const { before: usedLabour, after: labourLeft } = splitLabour(labour, c.t);
     const picked = totalItems - c.left;
-    const achievedIph = usedLabour > 0 && picked > 0 ? picked / usedLabour : null;
-    const rate = achievedIph || iph; // nothing picked yet (or no labour yet): fall back to planned IPH
+    const achievedIph = usedLabour > 0 && picked > 0 ? picked / usedLabour : null; // shown for context only
     const plannedLeft = Math.max(0, totalItems - usedLabour * iph);
     return {
-      t: c.t, left: c.left, achievedIph, rate, labourLeft,
+      t: c.t, left: c.left, achievedIph, rate: iph, labourLeft,
       gap: c.left - plannedLeft, // positive = behind plan
-      finish: findFinishFrom(c.left, rate, labour, c.t),
-      plannedIphFinish: findFinishFrom(c.left, iph, labour, c.t)
+      finish: findFinishFrom(c.left, iph, labour, c.t),
+      achievedIphFinish: achievedIph ? findFinishFrom(c.left, achievedIph, labour, c.t) : null
     };
   }
 
@@ -804,6 +889,36 @@
         <button class="x-btn" data-i="${i}" title="Remove this check-in">✕</button>
       </div>`).join("");
   }
+
+  // DOP reminder: after each check-in, make Store actual IPH glow and ask if it matches DOP.
+  // It clears when they confirm, or when they change the figure.
+  const dopReminder = document.getElementById("dopReminder");
+  function remindDop() {
+    document.getElementById("actualCard").open = true; // make sure the box can be seen
+    iphInput.classList.add("glow");
+    dopReminder.hidden = false;
+  }
+  function clearDopReminder() {
+    iphInput.classList.remove("glow");
+    dopReminder.hidden = true;
+  }
+  document.getElementById("dopOk").addEventListener("click", clearDopReminder);
+  iphInput.addEventListener("input", clearDopReminder);
+
+  // Accuracy reminder: appears as soon as either check-in box is typed in, goes once both are empty again.
+  // "Okay" hides it for the check-in being typed; it comes back for the next one.
+  const accuracyWarning = document.getElementById("accuracyWarning");
+  let accuracyDismissed = false;
+  const updateAccuracyWarning = () => {
+    const empty = !checkTimeInput.value && checkLeftInput.value === "";
+    if (empty) accuracyDismissed = false;
+    accuracyWarning.hidden = empty || accuracyDismissed;
+  };
+  [checkTimeInput, checkLeftInput].forEach(input => input.addEventListener("input", updateAccuracyWarning));
+  document.getElementById("accuracyOk").addEventListener("click", () => {
+    accuracyDismissed = true;
+    accuracyWarning.hidden = true;
+  });
 
   addCheckinBtn.addEventListener("click", () => {
     if (!checkTimeInput.value || checkLeftInput.value === "") {
@@ -818,7 +933,8 @@
     checkins.push({ t, left: num(checkLeftInput) });
     checkins.sort((a, b) => a.t - b.t);
     viewT = t; // jump straight to the new check-in's tab
-    checkTimeInput.value = ""; checkLeftInput.value = "";
+    remindDop();
+    checkTimeInput.value = ""; checkLeftInput.value = ""; accuracyWarning.hidden = true; accuracyDismissed = false;
     renderCheckins(); calculate(); save();
   });
   checkLeftInput.addEventListener("keydown", e => { if (e.key === "Enter") addCheckinBtn.click(); });
@@ -860,6 +976,161 @@
 
   const fmtSigned = h => (h >= 0 ? "+" : "-") + fmtHours(Math.abs(h));
   const finishRow = minutes => rowsBody.children[Math.min(23, Math.max(0, Math.floor((Math.ceil(minutes - 1e-9) - 1) / 60)))];
+
+  // ---- Items left chart ("burn-down") ----
+  // Plan line from the 4am plan, check-ins as dots, and a forecast line from the selected check-in.
+  const chartSvg = document.getElementById("chart");
+  const chartWrap = document.getElementById("chartWrap");
+  const chartTip = document.getElementById("chartTip");
+  const chartLegend = document.getElementById("chartLegend");
+  const chartEmpty = document.getElementById("chartEmpty");
+  let lastChart = null;
+
+  // Items left over time, as [minute, items] points: straight lines between hour ends are exact,
+  // because picking is spread evenly within each hour. Stops at 0 or when the labour runs out.
+  function burnDown(startMin, items, rate, labour, finish) {
+    const pts = [[startMin, items]];
+    let left = items;
+    let lastLabourEnd = 0;
+    labour.forEach((hrs, h) => { if (hrs > 0) lastLabourEnd = h * 60 + 60; });
+    for (let h = Math.floor(startMin / 60); h < 24 && left > 0; h++) {
+      const from = Math.max(h * 60, startMin), to = h * 60 + 60;
+      if (to <= from) continue;
+      if (finish !== null && finish <= to) { pts.push([finish, 0]); return pts; }
+      left = Math.max(0, left - labour[h] * rate * (to - from) / 60);
+      if (to > lastLabourEnd) break;
+      pts.push([to, left]);
+    }
+    return pts;
+  }
+
+  // Items left at a given minute (straight line between points), or null outside the line
+  function valueAt(pts, m) {
+    if (!pts.length || m < pts[0][0]) return null;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      if (m <= x1) return x1 === x0 ? y1 : y0 + (y1 - y0) * (m - x0) / (x1 - x0);
+    }
+    return pts[pts.length - 1][1] === 0 ? 0 : null;
+  }
+
+  // Clean y-axis steps: 0 / 10K / 20K ... or 0 / 1,000 / 2,000 ...
+  function niceStep(max) {
+    const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || mag * 10;
+  }
+  const fmtAxis = n => n >= 10000 ? `${+(n / 1000).toFixed(1)}K` : fmt(n);
+
+  function drawChart(data) {
+    lastChart = data;
+    const { ready, totalItems, iph, labour, planFinish, fc } = data;
+    const firstLabour = labour.findIndex(h => h > 0);
+    chartWrap.hidden = !ready || firstLabour < 0;
+    chartEmpty.hidden = !chartWrap.hidden;
+    chartLegend.innerHTML = "";
+    chartTip.hidden = true;
+    if (chartWrap.hidden) return;
+
+    const plan = burnDown(firstLabour * 60, totalItems, iph, labour, planFinish);
+    const forecast = fc ? burnDown(fc.t, fc.left, fc.rate, labour, fc.finish) : [];
+
+    // Scales
+    const allX = [...plan, ...forecast].map(p => p[0]).concat(checkins.map(c => c.t));
+    const x0 = Math.floor(Math.min(...allX) / 60) * 60;
+    const x1 = Math.max(x0 + 240, Math.ceil(Math.max(...allX) / 60) * 60);
+    const yMaxRaw = Math.max(totalItems, ...checkins.map(c => c.left), 1);
+    const step = niceStep(yMaxRaw);
+    const yMax = Math.ceil(yMaxRaw / step) * step;
+
+    const W = chartWrap.clientWidth || 600, H = 240;
+    const pad = { l: 44, r: 12, t: 12, b: 24 };
+    const sx = m => pad.l + (m - x0) / (x1 - x0) * (W - pad.l - pad.r);
+    const sy = v => pad.t + (1 - v / yMax) * (H - pad.t - pad.b);
+    const line = pts => pts.map((p, i) => `${i ? "L" : "M"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join("");
+
+    let svg = "";
+    // Recessive horizontal gridlines + y labels
+    for (let v = 0; v <= yMax; v += step) {
+      svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--chart-grid)" stroke-width="1"/>`;
+      svg += `<text x="${pad.l - 6}" y="${sy(v) + 4}" text-anchor="end">${fmtAxis(v)}</text>`;
+    }
+    // Hour labels (every hour, or every 2 if it's a long day)
+    const every = (x1 - x0) / 60 > 12 ? 120 : 60;
+    for (let m = x0; m <= x1; m += every) {
+      svg += `<text x="${sx(m)}" y="${H - 6}" text-anchor="middle">${fmtTime(m)}</text>`;
+    }
+    // Lines
+    svg += `<path d="${line(plan)}" fill="none" stroke="var(--series-plan)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (forecast.length > 1) {
+      svg += `<path d="${line(forecast)}" fill="none" stroke="var(--series-forecast)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    // Check-ins: dark dots with a surface-coloured ring so they stay clear where they cross a line
+    checkins.forEach(c => {
+      svg += `<circle cx="${sx(c.t)}" cy="${sy(c.left)}" r="4.5" fill="var(--text)" stroke="var(--card)" stroke-width="2"/>`;
+    });
+    // Label the finish point(s) only - selective, not every point
+    const finishLabel = (pts, name) => {
+      const end = pts[pts.length - 1];
+      if (!end || end[1] !== 0) return "";
+      return `<text class="finish-label" x="${sx(end[0])}" y="${sy(0) - 8}" text-anchor="middle">${name} ${fmtTime(end[0])}</text>`;
+    };
+    const planLbl = finishLabel(plan, "Plan");
+    const fcLbl = forecast.length ? finishLabel(forecast, "Forecast") : "";
+    const planEnd = plan[plan.length - 1], fcEnd = forecast[forecast.length - 1];
+    const tooClose = planLbl && fcLbl && Math.abs(sx(planEnd[0]) - sx(fcEnd[0])) < 90;
+    svg += fcLbl + (tooClose ? "" : planLbl);
+    // Crosshair (drawn on hover)
+    svg += `<line id="chartCross" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
+
+    chartSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    chartSvg.innerHTML = svg;
+
+    // Legend: line keys for lines, a dot for check-ins
+    const key = (html, label) => { const s = document.createElement("span"); s.innerHTML = html; s.append(label); chartLegend.append(s); };
+    key(`<i class="key-line" style="background:var(--series-plan)"></i>`, "Plan");
+    if (checkins.length) key(`<i class="key-dot"></i>`, "Check-ins");
+    if (forecast.length > 1) key(`<i class="key-line" style="background:var(--series-forecast)"></i>`, `Forecast (${fmtTime(fc.t)})`);
+
+    // Hover: crosshair snaps to the nearest quarter-hour and the tooltip lists every series there
+    chartSvg.onpointermove = e => {
+      const r = chartSvg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (W / r.width);
+      let m = x0 + (px - pad.l) / (W - pad.l - pad.r) * (x1 - x0);
+      m = Math.min(x1, Math.max(x0, Math.round(m / 15) * 15));
+      const cross = document.getElementById("chartCross");
+      cross.setAttribute("x1", sx(m)); cross.setAttribute("x2", sx(m)); cross.setAttribute("visibility", "visible");
+
+      chartTip.innerHTML = "";
+      const head = document.createElement("div"); head.className = "tip-time"; head.textContent = fmtTime(m);
+      chartTip.append(head);
+      const row = (keyHtml, label, value) => {
+        if (value === null || value === undefined) return;
+        const d = document.createElement("div"); d.className = "tip-row";
+        d.innerHTML = keyHtml;
+        const b = document.createElement("b"); b.textContent = fmt(value);
+        d.append(b, ` ${label}`);
+        chartTip.append(d);
+      };
+      row(`<i class="key-line" style="background:var(--series-plan)"></i>`, "plan", valueAt(plan, m));
+      const ci = checkins.find(c => Math.abs(c.t - m) < 8);
+      if (ci) row(`<i class="key-dot"></i>`, "check-in", ci.left);
+      if (forecast.length > 1) row(`<i class="key-line" style="background:var(--series-forecast)"></i>`, "forecast", valueAt(forecast, m));
+      chartTip.hidden = false;
+      const left = sx(m) / W * r.width;
+      chartTip.style.left = (left + 160 > r.width ? left - 152 : left + 12) + "px";
+    };
+    chartSvg.onpointerleave = () => {
+      chartTip.hidden = true;
+      const cross = document.getElementById("chartCross");
+      if (cross) cross.setAttribute("visibility", "hidden");
+    };
+  }
+
+  // Redraw at the new width when the window is resized, or when the chart box is reopened
+  window.addEventListener("resize", () => { if (lastChart) drawChart(lastChart); });
+  document.getElementById("chartCard").addEventListener("toggle", e => {
+    if (e.target.open && lastChart) drawChart(lastChart);
+  });
 
   function calculate() {
     const totalItems = num(itemsInput);
@@ -1020,6 +1291,8 @@
     }
 
     // Finish Time box: short headline; everything else lives in the Details panel underneath
+    drawChart({ ready, totalItems, iph, labour, planFinish, fc });
+
     detailLines.innerHTML = "";
     if (!ready) {
       resultBox.className = "result idle";
@@ -1044,8 +1317,8 @@
     }
   }
 
-  // Finish Time box for a check-in tab: forecast at achieved IPH and one "Plan was" line;
-  // planned IPH, ahead/behind and achieved IPH go in the Details panel
+  // Finish Time box for a check-in tab: forecast at planned IPH and one "Plan was" line;
+  // ahead/behind, True IPH (achieved so far) and the finish at True IPH go in the Details panel
   function showForecast(fc, iph, planFinish) {
     if (fc.left <= 0) {
       resultBox.className = "result ok";
@@ -1063,11 +1336,16 @@
 
     const vsPlan = Math.abs(fc.gap) < 1 ? "On plan"
       : `${fc.gap > 0 ? "Behind" : "Ahead of"} plan by <b>${fmt(Math.abs(fc.gap))}</b> items at ${fmtTime(fc.t)}`;
-    detailLines.innerHTML = fc.achievedIph
-      ? `Achieved IPH: <b>${fmt(fc.achievedIph)}</b> (planned ${fmt(iph)})
-         <br>At planned IPH: <b>${fc.plannedIphFinish === null ? "No Finish Time" : fmtTime(fc.plannedIphFinish)}</b>
-         <br>${vsPlan}`
-      : `No picks or labour before ${fmtTime(fc.t)} yet, so using planned IPH (${fmt(iph)})<br>${vsPlan}`;
+    // Forecast uses the planned IPH; True IPH (what was actually achieved so far) is shown here for context only
+    const trueIphTip = "This is your exact IPH (items picked / time) and accounts for any lost hours through " +
+      "inefficiencies (such as shoppers not on handsets).";
+    const atTrueIphTip = "This is what your finish time would be if you kept picking at your True IPH. If this differs " +
+      "drastically from your Forecast finish, make sure you continue to do frequent check-ins.";
+    const help = tip => `<span class="help" tabindex="-1" data-tip="${tip}">?</span>`;
+    detailLines.innerHTML = `${vsPlan}` + (fc.achievedIph
+      ? `<br>True IPH: <b>${fmt(fc.achievedIph)}</b> (planned ${fmt(iph)}) ${help(trueIphTip)}
+         <br>At True IPH: <b>${fc.achievedIphFinish === null ? "No Finish Time" : fmtTime(fc.achievedIphFinish)}</b> ${help(atTrueIphTip)}`
+      : "");
 
     const varianceText = fmtSigned(fc.labourLeft - fc.left / fc.rate);
     const context = `<span class="context">${planLine}</span>`;
@@ -1135,7 +1413,7 @@
     if (!confirm("Clear all inputs?")) return;
     itemsInput.value = ""; iphInput.value = "";
     forecastInput.value = ""; targetIphInput.value = "";
-    checkTimeInput.value = ""; checkLeftInput.value = "";
+    checkTimeInput.value = ""; checkLeftInput.value = ""; accuracyWarning.hidden = true; accuracyDismissed = false;
     checkins = []; renderCheckins(); checkinError.hidden = true;
     colleagues = []; renderColleagues(); colleagueError.hidden = true;
     labourInputs.forEach(i => i.value = "");
@@ -1610,6 +1888,28 @@
   whatsNewModal.addEventListener("click", e => { if (e.target === whatsNewModal) closeWhatsNew(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !whatsNewModal.hidden) closeWhatsNew(); });
 
+  // ---- Welcome pop-up when the planner opens ----
+  // Shown once for each new version (the version comes from the tag next to the title),
+  // so people see it after an update but not every time they open the page.
+  const VERSION = document.getElementById("versionBox").textContent.trim(); // e.g. "Version 1.2"
+  const SEEN_KEY = "pickPlanner.seenVersion";
+  const welcomeModal = document.getElementById("welcomeModal");
+  const closeWelcome = () => {
+    welcomeModal.hidden = true;
+    try { localStorage.setItem(SEEN_KEY, VERSION); } catch (e) {}
+  };
+  document.getElementById("welcomeVersion").textContent = VERSION;
+  document.getElementById("welcomeClose").addEventListener("click", closeWelcome);
+  document.getElementById("welcomeWhatsNew").addEventListener("click", () => {
+    closeWelcome();
+    whatsNewModal.hidden = false;
+  });
+  welcomeModal.addEventListener("click", e => { if (e.target === welcomeModal) closeWelcome(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !welcomeModal.hidden) closeWelcome(); });
+  let seenVersion = null;
+  try { seenVersion = localStorage.getItem(SEEN_KEY); } catch (e) {}
+  if (seenVersion !== VERSION) welcomeModal.hidden = false;
+
   // Fills in a sample day (labour starts at 04:00, when picking starts)
   document.getElementById("testValues").addEventListener("click", () => {
     document.querySelector(".menu").open = false;
@@ -1618,7 +1918,7 @@
     if (hasData && !confirm("Replace current inputs with test values?")) return;
     forecastInput.value = 37500; targetIphInput.value = 189;
     itemsInput.value = 36000; iphInput.value = 185;
-    checkTimeInput.value = ""; checkLeftInput.value = "";
+    checkTimeInput.value = ""; checkLeftInput.value = ""; accuracyWarning.hidden = true; accuracyDismissed = false;
     checkins = []; renderCheckins(); checkinError.hidden = true;
     colleagues = []; renderColleagues(); colleagueError.hidden = true;
     shoppers = []; renderShoppers();
