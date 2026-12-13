@@ -291,6 +291,8 @@
     font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap;
   }
   .break-tick input { margin: 0; width: 13px; height: 13px; accent-color: var(--brand); }
+  .all-breaks { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+  .all-breaks input { margin: 0; accent-color: var(--brand); }
 
   /* Hourly table: hours already covered by a check-in, actual figures and the forecast */
   tbody tr.done td { color: var(--muted); }
@@ -310,6 +312,7 @@
   .whats-new-btn { padding: 4px 10px; font-size: 12px; font-weight: 600; }
   .whats-new-btn:hover { background: var(--brand-soft) !important; border-color: var(--brand) !important; color: var(--brand-ink) !important; }
   .whats-new-date { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .whats-new-prev { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 15px; }
   /* Welcome pop-up shown when the planner opens */
   .modal.welcome { max-width: 380px; text-align: center; padding: 28px 24px 24px; }
   .modal.welcome h2 { font-size: 22px; margin: 0; }
@@ -373,6 +376,44 @@
   }
   thead th { border-bottom: 2px solid var(--brand); }
 
+  /* Christmas theme: static only (no animation) so it costs nothing on slow PCs.
+     Switch off by removing class="christmas" from <body>. */
+  .xmas-only { display: none; }
+  .christmas .xmas-only { display: block; }
+  .christmas { --xmas-red: #c94a4a; --xmas-green: #3f8a5c; }
+  /* Candy-cane stripe across the top instead of plain orange */
+  body.christmas {
+    border-top: 6px solid transparent;
+    border-image: repeating-linear-gradient(135deg, var(--xmas-red) 0 10px, #fff 10px 20px, var(--xmas-green) 20px 30px, #fff 30px 40px) 6;
+  }
+  /* Faint wrapping-paper stripes behind the boxes (not background-attachment: fixed, which repaints on scroll) */
+  body.christmas {
+    background-color: var(--bg);
+    background-image: repeating-linear-gradient(45deg,
+      transparent 0 70px, rgba(201, 74, 74, 0.07) 70px 94px,
+      transparent 94px 164px, rgba(63, 138, 92, 0.07) 164px 188px);
+  }
+  .christmas .top h1 { border-left-color: var(--xmas-red); }
+  .christmas .top h1::after { content: " 🎄"; }
+  /* Heading dots alternate red and green */
+  .christmas .card h2::before { background: var(--xmas-red); }
+  .christmas .card:nth-child(even) h2::before { background: var(--xmas-green); }
+  .xmas-note { margin: -12px 0 18px; font-size: 14px; color: var(--xmas-green); font-weight: 600; }
+
+  /* Snow: a few flakes that only move (transform), so the browser doesn't redraw the page */
+  .snow { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+  /* White ❄ with a faint grey edge so it shows on the light background */
+  .snow i {
+    position: absolute; top: -24px; font-style: normal; line-height: 1; color: #fff;
+    text-shadow: 0 0 2px rgba(110, 120, 135, 0.7);
+    will-change: transform; animation: snowfall linear infinite;
+  }
+  @keyframes snowfall {
+    from { transform: translate(0, 0); }
+    to   { transform: translate(var(--drift), 105vh); }
+  }
+  @media (prefers-reduced-motion: reduce) { .snow { display: none; } }
+
   /* Hours table header with the "Show additional hours" slider */
   .table-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
   .table-head h2 { margin: 0; }
@@ -416,16 +457,18 @@
   .help:hover::after, .help:focus::after { opacity: 1; visibility: visible; }
 </style>
 </head>
-<body>
+<body class="christmas">
+<div class="snow" id="snow" aria-hidden="true" hidden></div>
 <div class="success-bar" id="successBar" role="status" hidden>✓ Staffing sheet values successfully added</div>
 <div class="wrap">
   <header class="top">
     <div class="title-group">
       <h1>Newbury Resource Planner</h1>
-      <span class="version" id="versionBox">Version 1.2</span>
+      <span class="version" id="versionBox">Version 1.2.1</span>
       <button class="whats-new-btn" id="whatsNewBtn">What's new</button>
     </div>
     <div class="top-right">
+    <button id="themeBtn" class="morning-btn"></button>
     <button id="morningMsg" class="morning-btn">Generate morning message</button>
     <details class="menu">
       <summary>Insights</summary>
@@ -537,6 +580,7 @@
       <span class="shopper-summary" id="shopperSummary"></span>
       <span class="chev">▾</span>
     </summary>
+    <label class="all-breaks" title="Stop taking anyone's break off the labour hours"><input type="checkbox" id="noBreaks"> Remove all breaks</label>
     <p class="shopper-hint">✕ marks a shopper absent · + OT adds overtime after their shift</p>
     <div class="shopper-list" id="shopperList"></div>
   </details>
@@ -624,6 +668,7 @@
   <div class="modal welcome" role="dialog" aria-labelledby="welcomeTitle">
     <h2 id="welcomeTitle">Newbury Resource Planner</h2>
     <p class="welcome-version" id="welcomeVersion"></p>
+    <p class="xmas-only xmas-note">Merry Christmas ❄️</p>
     <div class="welcome-actions">
       <button id="welcomeWhatsNew" class="copy-btn">See what's new</button>
       <button id="welcomeClose">Continue</button>
@@ -633,7 +678,15 @@
 
 <div class="modal-backdrop" id="whatsNewModal" hidden>
   <div class="modal" role="dialog" aria-labelledby="whatsNewTitle">
-    <h2 id="whatsNewTitle">What's new in version 1.2</h2>
+    <h2 id="whatsNewTitle">What's new in version 1.2.1</h2>
+    <p class="whats-new-date">Updated 12/12/26</p>
+    <ul class="whats-new-list">
+      <li>Christmas theme with gentle snow, which can be turned off with "Revert to default theme"</li>
+      <li>The hourly labour plan now shows from 02:00 by default</li>
+      <li>Store actual IPH is now included in the morning message</li>
+      <li>Added "Remove all breaks" at the top of the Shoppers box</li>
+    </ul>
+    <h3 class="whats-new-prev">Version 1.2</h3>
     <p class="whats-new-date">Updated 30/11/26</p>
     <ul class="whats-new-list">
       <li>New chart showing items left through the day, with your plan, check-ins and forecast</li>
@@ -741,19 +794,23 @@
     return hours;
   }
 
+  // "Remove all breaks" overrides everyone's own tick box without changing it, so unticking it restores them
+  let noBreaks = false;
+  const takesBreak = person => !noBreaks && person.breakOn !== false;
+
   // Tick box shown next to anyone who earns a break (ticked = break is taken off the labour hours)
   const breakTickHtml = (brk, on, cls) => brk
-    ? `<label class="break-tick" title="Take this break off the labour hours"><input type="checkbox" class="${cls}"${on ? " checked" : ""}> ${brk.mins}m break at ${fmtTime(brk.at)}</label>`
+    ? `<label class="break-tick" title="Take this break off the labour hours"><input type="checkbox" class="${cls}"${on && !noBreaks ? " checked" : ""}${noBreaks ? " disabled" : ""}> ${brk.mins}m break at ${fmtTime(brk.at)}</label>`
     : "";
 
   const colleagueBreak = c => shiftBreak(c.start, (c.end - c.start) / 60);
-  const colleagueNetHours = c => (c.end - c.start) / 60 - (c.breakOn !== false && colleagueBreak(c) ? colleagueBreak(c).mins / 60 : 0);
+  const colleagueNetHours = c => (c.end - c.start) / 60 - (takesBreak(c) && colleagueBreak(c) ? colleagueBreak(c).mins / 60 : 0);
 
   // A colleague's hours in each hour of the day, e.g. 09:30-11:00 → 0.5 at 09:00 and 1 at 10:00,
   // less their break if it's ticked
   function hoursByHour(c) {
     const hours = new Array(24).fill(0);
-    const brk = c.breakOn !== false ? breakByHour(colleagueBreak(c)) : hours;
+    const brk = takesBreak(c) ? breakByHour(colleagueBreak(c)) : hours;
     for (let h = 0; h < 24; h++) {
       const overlap = Math.min(c.end, h * 60 + 60) - Math.max(c.start, h * 60);
       if (overlap > 0) hours[h] = overlap / 60 - (brk[h] || 0);
@@ -814,6 +871,16 @@
     if (!btn) return;
     const [removed] = colleagues.splice(+btn.dataset.i, 1);
     addToPlan(removed, -1);
+    renderColleagues(); calculate(); save();
+  });
+
+  // "Remove all breaks": take colleagues out with the old setting, flip it, then rebuild/put them back in
+  const noBreaksBox = document.getElementById("noBreaks");
+  noBreaksBox.addEventListener("change", () => {
+    colleagues.forEach(c => addToPlan(c, -1));
+    noBreaks = noBreaksBox.checked;
+    if (shoppers.length) { renderShoppers(); applyShoppersToPlan(); } // the rebuild adds colleagues back too
+    else colleagues.forEach(c => addToPlan(c));
     renderColleagues(); calculate(); save();
   });
 
@@ -1367,7 +1434,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         items: itemsInput.value, iph: iphInput.value,
         forecast: forecastInput.value, targetIph: targetIphInput.value,
-        checkins, colleagues,
+        checkins, colleagues, noBreaks,
         shoppers: shoppers.map(({ name, slots, absent, ot, breakOn }) => ({ name, slots, absent, ot, breakOn })),
         sheetLoaded,
         labour: labourInputs.map(i => i.value)
@@ -1384,6 +1451,7 @@
       forecastInput.value = data.forecast || "";
       targetIphInput.value = data.targetIph || "";
       checkins = Array.isArray(data.checkins) ? data.checkins : [];
+      noBreaks = !!data.noBreaks; noBreaksBox.checked = noBreaks;
       colleagues = Array.isArray(data.colleagues) ? data.colleagues : [];
       renderColleagues();
       viewT = checkins.length ? checkins[checkins.length - 1].t : null;
@@ -1416,6 +1484,7 @@
     checkTimeInput.value = ""; checkLeftInput.value = ""; accuracyWarning.hidden = true; accuracyDismissed = false;
     checkins = []; renderCheckins(); checkinError.hidden = true;
     colleagues = []; renderColleagues(); colleagueError.hidden = true;
+    noBreaks = false; noBreaksBox.checked = false;
     labourInputs.forEach(i => i.value = "");
     shoppers = []; renderShoppers();
     setSheetLoaded(false);
@@ -1591,7 +1660,7 @@
   // Hours worked less the break, if it's ticked (ticked by default)
   const shopperNetHours = s => {
     const brk = shopperBreak(s);
-    return workingSlots(s).length / 4 - (brk && s.breakOn !== false ? brk.mins / 60 : 0);
+    return workingSlots(s).length / 4 - (brk && takesBreak(s) ? brk.mins / 60 : 0);
   };
 
   function shopperRowParts(s) {
@@ -1654,7 +1723,7 @@
     // Take ticked breaks off the hour they fall in
     const breaks = new Array(24).fill(0);
     shoppers.forEach(s => {
-      if (s.absent || s.breakOn === false) return;
+      if (s.absent || !takesBreak(s)) return;
       breakByHour(shopperBreak(s)).forEach((hrs, h) => { breaks[h] += hrs; });
     });
     labourInputs.forEach((input, h) => {
@@ -1826,6 +1895,7 @@
       actual += ` (${fmt(Math.abs(totalItems - forecast))} ${totalItems > forecast ? "over" : "under"} forecast)`;
     }
     lines.push(`Actual: ${actual}`);
+    lines.push(`IPH: ${iph ? fmt(iph) : "-"}`); // Store actual IPH
 
     // Absences: hours lost first, then one name per line
     const absent = shoppers.filter(s => s.absent);
@@ -1888,6 +1958,43 @@
   whatsNewModal.addEventListener("click", e => { if (e.target === whatsNewModal) closeWhatsNew(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !whatsNewModal.hidden) closeWhatsNew(); });
 
+  // ---- Christmas theme buttons (remembered on this device) ----
+  // The Christmas theme includes the snow. "Revert to default theme" switches off all of it
+  // (the way to go on a slow PC); the same button then offers to switch it back.
+  const THEME_KEY = "pickPlanner.theme";
+  const snowLayer = document.getElementById("snow");
+  const themeBtn = document.getElementById("themeBtn");
+  let festive = true;
+
+  // ~25 ❄ flakes with random size, position, speed and drift; built once, then only moved by CSS
+  function makeSnow() {
+    if (snowLayer.childElementCount) return;
+    for (let i = 0; i < 25; i++) {
+      const flake = document.createElement("i");
+      flake.textContent = "❄";
+      const duration = 10 + Math.random() * 12;
+      flake.style.cssText = `left:${Math.random() * 100}%;font-size:${10 + Math.random() * 10}px;` +
+        `animation-duration:${duration}s;animation-delay:-${Math.random() * duration}s;` +
+        `--drift:${(Math.random() * 80 - 40).toFixed(0)}px`;
+      snowLayer.append(flake);
+    }
+  }
+
+  function applyTheme() {
+    document.body.classList.toggle("christmas", festive);
+    themeBtn.textContent = festive ? "Revert to default theme" : "Switch to Christmas theme";
+    if (festive) makeSnow();
+    snowLayer.hidden = !festive;
+    try { localStorage.setItem(THEME_KEY, JSON.stringify({ festive })); } catch (e) {}
+  }
+
+  try {
+    const theme = JSON.parse(localStorage.getItem(THEME_KEY)) || {};
+    if (theme.festive === false) festive = false;
+  } catch (e) {}
+  themeBtn.addEventListener("click", () => { festive = !festive; applyTheme(); });
+  applyTheme();
+
   // ---- Welcome pop-up when the planner opens ----
   // Shown once for each new version (the version comes from the tag next to the title),
   // so people see it after an update but not every time they open the page.
@@ -1921,6 +2028,7 @@
     checkTimeInput.value = ""; checkLeftInput.value = ""; accuracyWarning.hidden = true; accuracyDismissed = false;
     checkins = []; renderCheckins(); checkinError.hidden = true;
     colleagues = []; renderColleagues(); colleagueError.hidden = true;
+    noBreaks = false; noBreaksBox.checked = false;
     shoppers = []; renderShoppers();
     setSheetLoaded(false);
     const TEST_LABOUR = [46, 45, 45, 46, 12, 3, 3, 2, 1];
@@ -1938,8 +2046,8 @@
   const showTargets = document.getElementById("showTargets");
   const targetsCard = document.getElementById("targetsCard");
   const showExtraHours = document.getElementById("showExtraHours");
-  // Hours outside 04:00 - 17:59 are hidden unless "Show additional hours" is ticked
-  const isAdditionalHour = h => h < 4 || h >= 18;
+  // Hours outside 02:00 - 17:59 are hidden unless "Show additional hours" is ticked
+  const isAdditionalHour = h => h < 2 || h >= 18;
 
   function applyView() {
     labourBox.hidden = !showLabour.checked;
